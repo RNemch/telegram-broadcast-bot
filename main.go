@@ -3,7 +3,8 @@ package main
 import (
 	"log"
 	"strings"
-	"github.com/go-telegram-bot-api/telegram-bot-api/v5"
+
+	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
 func handleCommands(bot *tgbotapi.BotAPI, update tgbotapi.Update, gameState *GameState) {
@@ -25,9 +26,9 @@ func handleCommands(bot *tgbotapi.BotAPI, update tgbotapi.Update, gameState *Gam
 
 	log.Printf("Получена команда: %s", command)
 
-	// Обрабатываем команду "id <gameID>"
-	if strings.HasPrefix(command, "id ") {
-		gameID := command[3:] // Извлекаем ID из строки команды (после "id ")
+	// Обрабатываем команду "/addBroadcast <gameID>"
+	if strings.HasPrefix(command, "/addBroadcast ") {
+		gameID := command[14:] // Извлекаем ID из строки команды
 
 		// Запоминаем chatID, так как оно нужно для отправки первого сообщения
 		gameState.ChatID = chatID

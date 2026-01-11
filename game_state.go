@@ -1,11 +1,15 @@
 package main
 
 type GameState struct {
-	Board     [][]int
-	MessageID int
-	ChatID    int64
-	BoardSize int
-	FirstMsg  bool
+	Board         [][]int
+	MessageID     int
+	ChatID        int64
+	BoardSize     int
+	FirstMsg      bool
+	CapturedBlack int
+	CapturedWhite int
+	Caption       string
+	LastMove      MoveCoord
 }
 
 type Move struct {
@@ -33,7 +37,22 @@ type TreeNode struct {
 	Ch []TreeNode `json:"ch"`
 }
 
+type Player struct {
+	ID   string `json:"id"`
+	Nick string `json:"nick"`
+	Type string `json:"type"`
+}
+
 type EventData struct {
-	Settings Settings `json:"settings"`
-	Tree     TreeNode `json:"tree"`
+	Settings    Settings `json:"settings"`
+	Tree        TreeNode `json:"tree"`
+	BlackPlayer Player   `json:"black_player"`
+	WhitePlayer Player   `json:"white_player"`
+}
+
+// Определение структуры для группы камней
+type Group struct {
+	color     int      // Цвет группы (черный или белый)
+	stones    [][2]int // Список координат камней группы
+	liberties [][2]int // Список свободных клеток (либертии)
 }

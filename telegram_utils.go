@@ -13,8 +13,8 @@ import (
 )
 
 // Редактирование сообщения с изображением доски
-func editBoardImage(bot *tgbotapi.BotAPI, chatID int64, messageID int, board [][]int, boardSize int) {
-	imgBuf, err := generateBoardImage(board, boardSize)
+func editBoardImage(bot *tgbotapi.BotAPI, chatID int64, messageID int, board [][]int, boardSize int, gameState *GameState) {
+	imgBuf, err := generateBoardImage(board, boardSize, gameState)
 	if err != nil {
 		log.Printf("Ошибка при генерации: %v", err)
 		return
@@ -26,10 +26,9 @@ func editBoardImage(bot *tgbotapi.BotAPI, chatID int64, messageID int, board [][
 		Bytes: imgBuf.Bytes(),
 	}
 
-	// Правильное создание InputMediaPhoto
 	media := tgbotapi.NewInputMediaPhoto(file)
+	media.Caption = gameState.Caption
 
-	// Правильное название структуры: EditMessageMediaConfig
 	editMedia := tgbotapi.EditMessageMediaConfig{
 		BaseEdit: tgbotapi.BaseEdit{
 			ChatID:    chatID,
@@ -41,17 +40,14 @@ func editBoardImage(bot *tgbotapi.BotAPI, chatID int64, messageID int, board [][
 	_, err = bot.Send(editMedia)
 	if err != nil {
 		log.Printf("Ошибка при редактировании изображения: %v", err)
-	} else {
-		log.Printf("Изображение доски успешно отредактировано.")
 	}
 }
 
 // Генерация изображения доски
-func generateBoardImage(board [][]int, boardSize int) (*bytes.Buffer, error) {
+func generateBoardImage(board [][]int, boardSize int, gameState *GameState) (*bytes.Buffer, error) {
 	const cellSize = 30
 	// Смещение в одну клетку
 	offset := cellSize
-	// Размер увеличиваем на две клетки (по одной с каждой стороны)
 	imgWidth := (boardSize + 1) * cellSize
 	imgHeight := (boardSize + 1) * cellSize
 
@@ -62,7 +58,6 @@ func generateBoardImage(board [][]int, boardSize int) (*bytes.Buffer, error) {
 	gridColor := color.RGBA{0, 0, 0, 255}
 
 	// Отрисовка сетки с учетом отступа
-	// Рисуем от 0 до boardSize-1, чтобы сетка соответствовала количеству линий Го
 	for i := range make([]int, boardSize) {
 		// Вертикальные линии
 		drawLine(img, offset+i*cellSize, offset, offset+i*cellSize, offset+(boardSize-1)*cellSize, gridColor)
@@ -73,17 +68,21 @@ func generateBoardImage(board [][]int, boardSize int) (*bytes.Buffer, error) {
 	// Отрисовка камней с учетом отступа
 	for r, row := range board {
 		for c, cell := range row {
-			// Координаты с учетом смещения (offset)
 			x := offset + c*cellSize
 			y := offset + r*cellSize
 
 			switch cell {
 			case 1:
 				drawStone(img, x, y, cellSize/2, color.RGBA{0, 0, 0, 255})
+				if gameState.LastMove.C == c && gameState.LastMove.R == r {
+					drawStone(img, x, y, cellSize/5, color.RGBA{255, 255, 255, 255})
+				}
 			case 2:
 				drawStone(img, x, y, cellSize/2, color.RGBA{255, 255, 255, 255})
+				if gameState.LastMove.C == c && gameState.LastMove.R == r {
+					drawStone(img, x, y, cellSize/5, color.RGBA{0, 0, 0, 255})
+				}
 			}
-
 		}
 	}
 
@@ -137,7 +136,6 @@ func drawStone(img *image.RGBA, x, y, radius int, col color.Color) {
 	}
 }
 
-// Абсолютное значение
 func abs(x int) int {
 	if x < 0 {
 		return -x
@@ -147,7 +145,7 @@ func abs(x int) int {
 
 // Отправка первого сообщения с изображением доски
 func sendFirstBoardMessage(bot *tgbotapi.BotAPI, chatID int64, gameState *GameState) {
-	imgBuf, err := generateBoardImage(gameState.Board, gameState.BoardSize)
+	imgBuf, err := generateBoardImage(gameState.Board, gameState.BoardSize, gameState)
 	if err != nil {
 		log.Printf("Ошибка при генерации изображения: %v", err)
 		return
@@ -157,6 +155,8 @@ func sendFirstBoardMessage(bot *tgbotapi.BotAPI, chatID int64, gameState *GameSt
 		Name:  "board.png",
 		Bytes: imgBuf.Bytes(),
 	})
+
+	photo.Caption = gameState.Caption
 
 	msg, err := bot.Send(photo)
 	if err != nil {
