@@ -2,7 +2,10 @@ package main
 
 import (
 	"log"
+	"os"
 	"strings"
+
+	"github.com/joho/godotenv"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
@@ -45,7 +48,14 @@ func handleCommands(bot *tgbotapi.BotAPI, update tgbotapi.Update, gameState *Gam
 
 func main() {
 	// Инициализация бота с токеном
-	bot, err := tgbotapi.NewBotAPI("8209148744:AAGZufl7zEfnyOKwYhm3prmgm0CH2oIyQXc")
+	err := godotenv.Load()
+	if err != nil {
+		log.Fatal("Ошибка при загрузке .env файла")
+	}
+
+	botToken := os.Getenv("BOT_TOKEN")
+
+	bot, err := tgbotapi.NewBotAPI(botToken)
 	if err != nil {
 		log.Fatal(err)
 	}
