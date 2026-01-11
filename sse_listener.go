@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -12,15 +13,20 @@ import (
 // В функции, которая обрабатывает события хода, добавим проверку окружения групп:
 func listenToSSE(bot *tgbotapi.BotAPI, gameID string, gameState *GameState) {
 	log.Printf("Подключаемся к SSE для игры с ID %s", gameID)
-	client := sse.NewClient(fmt.Sprintf("https://dev.sputnik-go.com/api/v1/stream/broadcast/%s", gameID))
 
-	err := client.Subscribe("move", func(msg *sse.Event) {
+	ctx, cancel := context.WithCancel(context.Background())
 
-		if string(msg.Event) == "move" {
+	client := sse.NewClient(
+		fmt.Sprintf("https://dev.sputnik-go.com/api/v1/stream/broadcast/%s", gameID),
+	)
 
+	err := client.SubscribeWithContext(ctx, "move", func(msg *sse.Event) {
+
+		switch string(msg.Event) {
+
+		case "move":
 			var move Move
-			err := json.Unmarshal(msg.Data, &move)
-			if err != nil {
+			if err := json.Unmarshal(msg.Data, &move); err != nil {
 				log.Printf("Ошибка при парсинге события move: %v", err)
 				return
 			}
@@ -37,17 +43,21 @@ func listenToSSE(bot *tgbotapi.BotAPI, gameID string, gameState *GameState) {
 			gameState.LastMove = move.Move
 
 			if gameState.FirstMsg {
-				editBoardImage(bot, gameState.ChatID, gameState.MessageID, gameState.Board, gameState.BoardSize, gameState)
+				editBoardImage(
+					bot,
+					gameState.ChatID,
+					gameState.MessageID,
+					gameState.Board,
+					gameState.BoardSize,
+					gameState,
+				)
 			} else {
 				log.Println("Ошибка: Первоначальное сообщение с доской не отправлено!")
 			}
-		}
 
-		if string(msg.Event) == "env" {
-
+		case "env":
 			var eventData EventData
-			err := json.Unmarshal(msg.Data, &eventData)
-			if err != nil {
+			if err := json.Unmarshal(msg.Data, &eventData); err != nil {
 				log.Printf("Ошибка при парсинге события env: %v", err)
 				return
 			}
@@ -59,16 +69,63 @@ func listenToSSE(bot *tgbotapi.BotAPI, gameID string, gameState *GameState) {
 				gameState.Board[i] = make([]int, gameState.BoardSize)
 			}
 
-			gameState.Caption = fmt.Sprintf("%s (b) - %s (w)", eventData.BlackPlayer.Nick, eventData.WhitePlayer.Nick)
+			gameState.Caption = fmt.Sprintf(
+				"%s (b) - %s (w)",
+				eventData.BlackPlayer.Nick,
+				eventData.WhitePlayer.Nick,
+			)
 
 			setBoardFromTree(gameState.Board, eventData.Tree, gameState)
-
 			sendFirstBoardMessage(bot, gameState.ChatID, gameState)
+
+		case "result":
+			var result ResultEvent
+			if err := json.Unmarshal(msg.Data, &result); err != nil {
+				log.Printf("Ошибка при парсинге события result: %v", err)
+				return
+			}
+
+			var winner string
+			switch result.Result.Winner {
+			case 1:
+				winner = "B"
+			case 2:
+				winner = "W"
+			}
+
+			var resultStr string
+			switch result.Result.Reason {
+			case 1:
+				resultStr = "R"
+			case 2:
+				resultStr = fmt.Sprint(result.Result.Score.Value / 100)
+			case 3:
+				resultStr = "T"
+			}
+
+			gameState.Caption = fmt.Sprintf(
+				"%s, результат: %s+%s",
+				gameState.Caption,
+				winner,
+				resultStr,
+			)
+
+			if gameState.FirstMsg {
+				editBoardImage(
+					bot,
+					gameState.ChatID,
+					gameState.MessageID,
+					gameState.Board,
+					gameState.BoardSize,
+					gameState,
+				)
+			}
+			cancel()
 		}
 	})
 
 	if err != nil {
-		log.Fatalf("Ошибка подключения к SSE: %v", err)
+		log.Printf("Ошибка подключения к SSE: %v", err)
 	}
 }
 

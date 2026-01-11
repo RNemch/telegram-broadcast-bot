@@ -56,3 +56,16 @@ type Group struct {
 	stones    [][2]int // Список координат камней группы
 	liberties [][2]int // Список свободных клеток (либертии)
 }
+
+type ResultEvent struct {
+	Result Result `json:"Result"`
+}
+
+type Result struct {
+	Winner int `json:"winner"`
+	Reason int `json:"reason"`
+	Score  struct {
+		Value int `json:"value"`
+		Units int `json:"units"`
+	} `json:"score"`
+}
