@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 	"github.com/r3labs/sse/v2"
@@ -16,9 +17,13 @@ func listenToSSE(bot *tgbotapi.BotAPI, gameID string, gameState *GameState) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 
+	host := os.Getenv("HOST")
+
 	client := sse.NewClient(
-		fmt.Sprintf("https://dev.sputnik-go.com/api/v1/stream/broadcast/%s", gameID),
+		fmt.Sprintf("%sapi/v1/stream/broadcast/%s", host, gameID),
 	)
+
+	gameState.ID = gameID
 
 	err := client.SubscribeWithContext(ctx, "move", func(msg *sse.Event) {
 
@@ -45,7 +50,6 @@ func listenToSSE(bot *tgbotapi.BotAPI, gameID string, gameState *GameState) {
 			if gameState.FirstMsg {
 				editBoardImage(
 					bot,
-					gameState.ChatID,
 					gameState.MessageID,
 					gameState.Board,
 					gameState.BoardSize,
@@ -63,7 +67,6 @@ func listenToSSE(bot *tgbotapi.BotAPI, gameID string, gameState *GameState) {
 			}
 
 			gameState.BoardSize = eventData.Settings.BoardSize
-
 			gameState.Board = make([][]int, gameState.BoardSize)
 			for i := range gameState.Board {
 				gameState.Board[i] = make([]int, gameState.BoardSize)
@@ -76,7 +79,7 @@ func listenToSSE(bot *tgbotapi.BotAPI, gameID string, gameState *GameState) {
 			)
 
 			setBoardFromTree(gameState.Board, eventData.Tree, gameState)
-			sendFirstBoardMessage(bot, gameState.ChatID, gameState)
+			sendFirstBoardMessage(bot, gameState)
 
 		case "result":
 			var result ResultEvent
@@ -113,7 +116,6 @@ func listenToSSE(bot *tgbotapi.BotAPI, gameID string, gameState *GameState) {
 			if gameState.FirstMsg {
 				editBoardImage(
 					bot,
-					gameState.ChatID,
 					gameState.MessageID,
 					gameState.Board,
 					gameState.BoardSize,
@@ -129,16 +131,12 @@ func listenToSSE(bot *tgbotapi.BotAPI, gameID string, gameState *GameState) {
 	}
 }
 
-// Обновленная версия setBoardFromTree с учетом захвата пленных камней
 func setBoardFromTree(board [][]int, node TreeNode, gameState *GameState) {
-	// Устанавливаем камень на доску
 	board[node.Mv.R][node.Mv.C] = node.Mv.Col
 
-	// Обрабатываем захват камней для этого хода
 	gameState.captureStones(node.Mv.R, node.Mv.C, node.Mv.Col)
 	gameState.LastMove = node.Mv
 
-	// Если есть дочерние узлы (следующие ходы), обрабатываем их рекурсивно
 	if len(node.Ch) > 0 {
 		for _, child := range node.Ch {
 			setBoardFromTree(board, child, gameState)
@@ -148,16 +146,15 @@ func setBoardFromTree(board [][]int, node TreeNode, gameState *GameState) {
 
 // Функция захвата камней
 func (gameState *GameState) captureStones(x, y, color int) {
-	// Проверяем соседей на наличие групп противоположного цвета
 	checkAndCaptureGroups(gameState.Board, x, y, color, gameState)
 }
 
 // Направления для проверки соседей: вверх, вниз, влево, вправо
 var directions = [][2]int{
-	{-1, 0}, // Вверх
-	{1, 0},  // Вниз
-	{0, -1}, // Влево
-	{0, 1},  // Вправо
+	{-1, 0},
+	{1, 0},
+	{0, -1},
+	{0, 1},
 }
 
 // Функция для поиска группы камней, начиная с клетки (x, y)
@@ -171,7 +168,6 @@ func findGroup(board [][]int, x, y int) *Group {
 	var stack [][2]int
 	stack = append(stack, [2]int{x, y})
 
-	// Поиск всех камней в группе
 	for len(stack) > 0 {
 		coord := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -183,14 +179,12 @@ func findGroup(board [][]int, x, y int) *Group {
 		visited[coord] = true
 		group.stones = append(group.stones, coord)
 
-		// Проверка соседей
 		for _, dir := range directions {
 			nx, ny := cx+dir[0], cy+dir[1]
 			if isInBounds(board, nx, ny) {
 				if board[nx][ny] == color && !visited[[2]int{nx, ny}] {
 					stack = append(stack, [2]int{nx, ny})
 				} else if board[nx][ny] == 0 {
-					// Добавляем клетку в либертии
 					group.liberties = append(group.liberties, [2]int{nx, ny})
 				}
 			}
@@ -200,47 +194,35 @@ func findGroup(board [][]int, x, y int) *Group {
 	return group
 }
 
-// Проверка на окруженность группы
 func isCaptured(group *Group) bool {
-	// Если у группы есть хотя бы одна либертия, она не окружена
 	return len(group.liberties) == 0
 }
 
-// Функция для захвата (удаления) группы с доски
 func captureGroup(board [][]int, group *Group) {
 	for _, stone := range group.stones {
 		x, y := stone[0], stone[1]
-		board[x][y] = 0 // Удаляем камень с доски
+		board[x][y] = 0
 	}
 }
 
-// Проверка, что координаты в пределах доски
 func isInBounds(board [][]int, x, y int) bool {
 	return x >= 0 && x < len(board) && y >= 0 && y < len(board[0])
 }
 
-// Функция для проверки группы противоположного цвета и захвата камней
 func checkAndCaptureGroups(board [][]int, x, y, color int, gameState *GameState) {
-	// Направления для проверки соседей
 	directions := [][2]int{
 		{-1, 0}, {1, 0}, {0, -1}, {0, 1},
 	}
 
-	// Для каждого соседа (x, y) проверяем, является ли он камнем противоположного цвета
 	for _, dir := range directions {
 		nx, ny := x+dir[0], y+dir[1]
 		if isInBounds(board, nx, ny) && board[nx][ny] != 0 && board[nx][ny] != color {
-			// Если это камень противоположного цвета, проверяем, окружена ли его группа
 			group := findGroup(board, nx, ny)
 			if isCaptured(group) {
-				// Если группа окружена, захватываем её
 				captureGroup(board, group)
-				// Обновляем счет пленных камней
 				if group.color == 1 {
-					// Чёрные камни
 					gameState.CapturedBlack += len(group.stones)
 				} else {
-					// Белые камни
 					gameState.CapturedWhite += len(group.stones)
 				}
 			}

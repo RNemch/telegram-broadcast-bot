@@ -4,42 +4,75 @@ import (
 	"log"
 	"os"
 	"strings"
-
+	"strconv" // Для работы с числами
 	"github.com/joho/godotenv"
-
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
+// Функция для обработки команд
 func handleCommands(bot *tgbotapi.BotAPI, update tgbotapi.Update, gameState *GameState) {
 	var command string
-	var chatID int64
 
-	// Если это сообщение в чате
-	if update.Message != nil {
+	if update.Message != nil && update.Message.Chat.IsPrivate() {
 		command = update.Message.Text
-		chatID = update.Message.Chat.ID
-	} else if update.ChannelPost != nil {
-		// Если это сообщение в канале
-		command = update.ChannelPost.Text
-		chatID = update.ChannelPost.Chat.ID
 	} else {
-		log.Println("Не получено ни сообщения, ни поста в канале")
+		log.Println("Команды принимаются только в личных сообщениях боту.")
 		return
 	}
 
 	log.Printf("Получена команда: %s", command)
 
-	// Обрабатываем команду "/addBroadcast <gameID>"
 	if strings.HasPrefix(command, "/addBroadcast ") {
-		gameID := command[14:] // Извлекаем ID из строки команды
+        args := strings.Split(command[14:], " ")
+        if len(args) != 2 {
+            log.Println("Неверный формат команды")
+            return
+        }
+        gameID := args[0]
+        targetChatIDStr := args[1]
+        userID := update.Message.From.ID // ID того, кто пишет боту
 
-		// Запоминаем chatID, так как оно нужно для отправки первого сообщения
-		gameState.ChatID = chatID
-		log.Println("ID канала:", chatID)
+        // 1. Подготавливаем правильный конфиг
+        config := tgbotapi.GetChatMemberConfig{
+            ChatConfigWithUser: tgbotapi.ChatConfigWithUser{
+                UserID: userID,
+            },
+        }
 
-		// Подключаемся к SSE для получения данных
-		log.Println("Подключение к SSE...", gameID)
-		listenToSSE(bot, gameID, gameState)
+        // Проверяем, число это или юзернейм, и записываем в ChatConfig
+        if chatID, err := strconv.ParseInt(targetChatIDStr, 10, 64); err == nil {
+            config.ChatID = chatID
+        } else {
+            config.SuperGroupUsername = targetChatIDStr
+        }
+
+        // 2. Теперь передаем config в метод
+        member, err := bot.GetChatMember(config)
+        if err != nil {
+            log.Printf("Ошибка проверки прав: %v", err)
+            msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Бот не может найти этот чат или он там не администратор.")
+            bot.Send(msg)
+            return
+        }
+
+        // 3. Проверяем статус (administrator или creator)
+        if !member.IsAdministrator() && !member.IsCreator() {
+            log.Printf("Пользователь %d не является админом в %s", userID, targetChatIDStr)
+            msg := tgbotapi.NewMessage(update.Message.Chat.ID, "У вас нет прав администратора в указанном канале.")
+            bot.Send(msg)
+            return
+        }
+
+        // Если проверка пройдена — сохраняем данные и запускаем SSE
+        if strings.HasPrefix(targetChatIDStr, "@") {
+            gameState.TargetChatIDString = targetChatIDStr
+        } else {
+            gameState.TargetChatIDInt64, _ = strconv.ParseInt(targetChatIDStr, 10, 64)
+        }
+
+        log.Println("Проверка пройдена. Подключение к SSE...")
+        listenToSSE(bot, gameID, gameState)
+
 
 	} else {
 		log.Printf("Неверная команда: %s\n", command)
@@ -47,7 +80,6 @@ func handleCommands(bot *tgbotapi.BotAPI, update tgbotapi.Update, gameState *Gam
 }
 
 func main() {
-	// Инициализация бота с токеном
 	err := godotenv.Load()
 	if err != nil {
 		log.Fatal("Ошибка при загрузке .env файла")
@@ -60,20 +92,14 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// Начальное состояние игры
 	gameState := &GameState{}
 
-	// Получаем обновления от Telegram
 	u := tgbotapi.NewUpdate(0)
 	u.Timeout = 60
 
-	// Настройка получения обновлений
 	updates := bot.GetUpdatesChan(u)
 
-	// Основной цикл обработки обновлений
 	for update := range updates {
 		handleCommands(bot, update, gameState)
 	}
-
-	select {}
 }

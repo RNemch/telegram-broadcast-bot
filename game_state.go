@@ -1,9 +1,12 @@
 package main
 
 type GameState struct {
+	ID            string
 	Board         [][]int
 	MessageID     int
 	ChatID        int64
+	TargetChatIDInt64 int64
+	TargetChatIDString string
 	BoardSize     int
 	FirstMsg      bool
 	CapturedBlack int
